@@ -1,0 +1,451 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidHashId(id) {
+      return id is string && id.size() == 64 && id.matches('^[a-f0-9]{64}$');
+    }
+
+    function isValidServerTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isBoundedUidList(listVal, maxLen) {
+      return listVal is list && listVal.size() <= maxLen &&
+        (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() <= 128));
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS ---
+
+    function isValidUserProfile(data) {
+      return isValidString(data.uid, 1, 128) &&
+        isValidString(data.fullName, 2, 100) &&
+        isValidString(data.username, 3, 32) &&
+        data.username.matches('^[a-zA-Z0-9_.\\-]+$') &&
+        isValidString(data.email, 3, 254) &&
+        isValidHashId(data.emailHash) &&
+        data.emailVerified is bool &&
+        data.role == 'USER' &&
+        isValidString(data.publicKeyBase64, 100, 2048) &&
+        isValidString(data.keyFingerprint, 16, 128) &&
+        isValidString(data.keyAlgorithm, 1, 100) &&
+        data.termsAccepted is bool &&
+        data.onboardingCompleted is bool &&
+        (!('vaultPassphraseHash' in data) || data.vaultPassphraseHash == null || isValidString(data.vaultPassphraseHash, 0, 256)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserLookup(data) {
+      return isValidString(data.uid, 1, 128) &&
+        isValidString(data.displayName, 2, 100) &&
+        isValidString(data.username, 3, 32) &&
+        isValidHashId(data.emailHash) &&
+        isValidString(data.publicKeyBase64, 100, 2048) &&
+        isValidString(data.keyFingerprint, 16, 128) &&
+        data.emailVerified is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEncryptedFile(data) {
+      return isValidString(data.ownerId, 1, 128) &&
+        isValidString(data.ownerName, 1, 100) &&
+        isValidString(data.ownerEmail, 3, 254) &&
+        isValidString(data.fileName, 1, 160) &&
+        isValidString(data.description, 0, 500) &&
+        isValidString(data.mimeType, 1, 120) &&
+        data.originalSizeBytes is int && data.originalSizeBytes >= 1 && data.originalSizeBytes <= 5242880 &&
+        data.encryptedSizeBytes is int && data.encryptedSizeBytes >= 1 && data.encryptedSizeBytes <= 6000000 &&
+        data.chunkCount is int && data.chunkCount >= 1 && data.chunkCount <= 20 &&
+        data.algorithm == 'AES/GCM/NoPadding' &&
+        isValidString(data.ivBase64, 12, 64) &&
+        isValidHashId(data.ciphertextSha256) &&
+        isValidString(data.ownerKeyEnvelope, 100, 2048) &&
+        isBoundedUidList(data.activeRecipientUids, 25) &&
+        isBoundedUidList(data.editRecipientUids, 25) &&
+        isBoundedUidList(data.reshareRecipientUids, 25) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFileChunk(data) {
+      return isValidId(data.fileId) &&
+        isValidString(data.ownerId, 1, 128) &&
+        data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex < 20 &&
+        isValidString(data.payloadBase64, 1, 700000) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSharePermission(data) {
+      return isValidId(data.fileId) &&
+        isValidString(data.fileName, 1, 160) &&
+        isValidString(data.mimeType, 1, 120) &&
+        data.originalSizeBytes is int && data.originalSizeBytes >= 1 && data.originalSizeBytes <= 5242880 &&
+        isValidString(data.ownerId, 1, 128) &&
+        isValidString(data.ownerName, 1, 100) &&
+        isValidString(data.ownerEmail, 3, 254) &&
+        isValidString(data.grantedByUid, 1, 128) &&
+        isValidString(data.recipientUid, 1, 128) &&
+        data.recipientUid != data.ownerId &&
+        isValidString(data.recipientName, 1, 100) &&
+        isValidString(data.recipientEmail, 3, 254) &&
+        data.permissions is list && data.permissions.size() >= 1 && data.permissions.size() <= 4 &&
+        data.permissions.hasOnly(['VIEW', 'DOWNLOAD', 'EDIT_METADATA', 'RESHARE']) &&
+        isValidString(data.recipientKeyEnvelope, 100, 2048) &&
+        (data.status == 'ACTIVE' || data.status == 'REVOKED') &&
+        (!('expiresAt' in data) || data.expiresAt == null || data.expiresAt is timestamp) &&
+        (!('revokedAt' in data) || data.revokedAt == null || data.revokedAt is timestamp) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return isValidString(data.actorUid, 1, 128) &&
+        isValidString(data.actorEmail, 0, 254) &&
+        isValidString(data.fileOwnerUid, 1, 128) &&
+        (!('fileId' in data) || data.fileId == null || isValidString(data.fileId, 0, 128)) &&
+        (!('fileName' in data) || data.fileName == null || isValidString(data.fileName, 0, 160)) &&
+        data.eventType in [
+          'LOGIN_SUCCESS',
+          'LOGIN_FAILURE',
+          'LOGOUT',
+          'KEYPAIR_GENERATED',
+          'FILE_ENCRYPTED',
+          'FILE_UPLOADED',
+          'FILE_DOWNLOADED',
+          'FILE_DECRYPTED',
+          'FILE_SHARED',
+          'PERMISSION_MODIFIED',
+          'PERMISSION_REVOKED',
+          'UNAUTHORIZED_ACCESS_ATTEMPT',
+          'METADATA_UPDATED',
+          'FILE_DELETED',
+          'PROFILE_UPDATED'
+        ] &&
+        data.status in ['SUCCESS', 'DENIED', 'FAILED'] &&
+        isValidString(data.summary, 1, 300) &&
+        data.createdAt is timestamp;
+    }
+
+    function hasActiveShareForFile(fileId, uid) {
+      let sharePath = /databases/$(database)/documents/share_permissions/$(fileId + '_' + uid);
+      return exists(sharePath) &&
+        get(sharePath).data.status == 'ACTIVE' &&
+        (!('expiresAt' in get(sharePath).data) ||
+          get(sharePath).data.expiresAt == null ||
+          get(sharePath).data.expiresAt > request.time);
+    }
+
+    // --- 1. USER PROFILES (STRICT PII ISOLATION) ---
+    match /users/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+        isValidId(uid) &&
+        request.auth.uid == uid &&
+        incoming().uid == uid &&
+        incoming().role == 'USER' &&
+        incoming().termsAccepted == true &&
+        incoming().keys().hasAll([
+          'uid', 'fullName', 'username', 'email', 'emailHash',
+          'emailVerified', 'role', 'publicKeyBase64', 'keyFingerprint',
+          'keyAlgorithm', 'termsAccepted', 'onboardingCompleted',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'uid', 'fullName', 'username', 'email', 'emailHash',
+          'emailVerified', 'role', 'publicKeyBase64', 'keyFingerprint',
+          'keyAlgorithm', 'vaultPassphraseHash', 'termsAccepted',
+          'onboardingCompleted', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidUserProfile(incoming()) &&
+        isValidServerTimestamp(incoming().createdAt) &&
+        isValidServerTimestamp(incoming().updatedAt);
+
+      allow update: if isSignedIn() &&
+        isValidId(uid) &&
+        isValidUserProfile(incoming()) &&
+        request.auth.uid == uid &&
+        incoming().uid == existing().uid &&
+        incoming().role == existing().role &&
+        incoming().email == existing().email &&
+        incoming().emailHash == existing().emailHash &&
+        incoming().createdAt == existing().createdAt &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'fullName', 'username', 'emailVerified', 'publicKeyBase64',
+          'keyFingerprint', 'vaultPassphraseHash', 'onboardingCompleted', 'updatedAt'
+        ]);
+
+      allow delete: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
+    }
+
+    // --- 2. PRIVACY-PRESERVING USER LOOKUP (EXACT EMAIL HASH ONLY) ---
+    match /user_lookup/{emailHash} {
+      allow get: if isSignedIn() && isValidHashId(emailHash);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+        isValidHashId(emailHash) &&
+        incoming().uid == request.auth.uid &&
+        incoming().emailHash == emailHash &&
+        incoming().keys().hasAll([
+          'uid', 'displayName', 'username', 'emailHash',
+          'publicKeyBase64', 'keyFingerprint', 'emailVerified',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'uid', 'displayName', 'username', 'emailHash',
+          'publicKeyBase64', 'keyFingerprint', 'emailVerified',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidUserLookup(incoming()) &&
+        isValidServerTimestamp(incoming().createdAt) &&
+        isValidServerTimestamp(incoming().updatedAt);
+
+      allow update: if isSignedIn() &&
+        isValidHashId(emailHash) &&
+        isValidUserLookup(incoming()) &&
+        existing().uid == request.auth.uid &&
+        incoming().uid == existing().uid &&
+        incoming().emailHash == existing().emailHash &&
+        incoming().createdAt == existing().createdAt &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'username', 'publicKeyBase64',
+          'keyFingerprint', 'emailVerified', 'updatedAt'
+        ]);
+
+      allow delete: if isSignedIn() && isValidHashId(emailHash) && existing().uid == request.auth.uid;
+    }
+
+    // --- 3. ENCRYPTED FILE METADATA & CHUNKS ---
+    match /encrypted_files/{fileId} {
+      allow get: if isSignedIn() &&
+        isValidId(fileId) &&
+        (existing().ownerId == request.auth.uid ||
+          request.auth.uid in existing().activeRecipientUids);
+
+      allow list: if isSignedIn() &&
+        (resource.data.ownerId == request.auth.uid ||
+          request.auth.uid in resource.data.activeRecipientUids);
+
+      allow create: if isSignedIn() &&
+        isValidId(fileId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().activeRecipientUids.size() == 0 &&
+        incoming().editRecipientUids.size() == 0 &&
+        incoming().reshareRecipientUids.size() == 0 &&
+        incoming().keys().hasAll([
+          'ownerId', 'ownerName', 'ownerEmail', 'fileName', 'description',
+          'mimeType', 'originalSizeBytes', 'encryptedSizeBytes', 'chunkCount',
+          'algorithm', 'ivBase64', 'ciphertextSha256', 'ownerKeyEnvelope',
+          'activeRecipientUids', 'editRecipientUids', 'reshareRecipientUids',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'ownerId', 'ownerName', 'ownerEmail', 'fileName', 'description',
+          'mimeType', 'originalSizeBytes', 'encryptedSizeBytes', 'chunkCount',
+          'algorithm', 'ivBase64', 'ciphertextSha256', 'ownerKeyEnvelope',
+          'activeRecipientUids', 'editRecipientUids', 'reshareRecipientUids',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidEncryptedFile(incoming()) &&
+        isValidServerTimestamp(incoming().createdAt) &&
+        isValidServerTimestamp(incoming().updatedAt);
+
+      allow update: if isSignedIn() &&
+        isValidId(fileId) &&
+        isValidEncryptedFile(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().ownerName == existing().ownerName &&
+        incoming().ownerEmail == existing().ownerEmail &&
+        incoming().mimeType == existing().mimeType &&
+        incoming().originalSizeBytes == existing().originalSizeBytes &&
+        incoming().encryptedSizeBytes == existing().encryptedSizeBytes &&
+        incoming().chunkCount == existing().chunkCount &&
+        incoming().algorithm == existing().algorithm &&
+        incoming().ivBase64 == existing().ivBase64 &&
+        incoming().ciphertextSha256 == existing().ciphertextSha256 &&
+        incoming().ownerKeyEnvelope == existing().ownerKeyEnvelope &&
+        incoming().createdAt == existing().createdAt &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        (
+          // Action 1: Owner updates metadata or access-control recipient arrays
+          (existing().ownerId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fileName', 'description', 'activeRecipientUids',
+              'editRecipientUids', 'reshareRecipientUids', 'updatedAt'
+            ])) ||
+          // Action 2: Authorized recipient with EDIT_METADATA updates name/description only
+          (request.auth.uid in existing().editRecipientUids &&
+            request.auth.uid in existing().activeRecipientUids &&
+            hasActiveShareForFile(fileId, request.auth.uid) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fileName', 'description', 'updatedAt'
+            ])) ||
+          // Action 3: Authorized recipient with RESHARE adds a new recipient without removing existing ones
+          (request.auth.uid in existing().reshareRecipientUids &&
+            request.auth.uid in existing().activeRecipientUids &&
+            hasActiveShareForFile(fileId, request.auth.uid) &&
+            incoming().activeRecipientUids.hasAll(existing().activeRecipientUids) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'activeRecipientUids', 'editRecipientUids', 'reshareRecipientUids', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if isSignedIn() && isValidId(fileId) && existing().ownerId == request.auth.uid;
+
+      // Encrypted binary chunks subcollection (parent-gated + active non-expired permission check)
+      match /chunks/{chunkId} {
+        allow get: if isSignedIn() &&
+          isValidId(fileId) &&
+          isValidId(chunkId) &&
+          (existing().ownerId == request.auth.uid ||
+            (exists(/databases/$(database)/documents/encrypted_files/$(fileId)) &&
+              request.auth.uid in get(/databases/$(database)/documents/encrypted_files/$(fileId)).data.activeRecipientUids &&
+              hasActiveShareForFile(fileId, request.auth.uid)));
+
+        allow list: if false;
+
+        allow create: if isSignedIn() &&
+          isValidId(fileId) &&
+          isValidId(chunkId) &&
+          incoming().fileId == fileId &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().keys().hasAll(['fileId', 'ownerId', 'chunkIndex', 'payloadBase64', 'createdAt']) &&
+          incoming().keys().hasOnly(['fileId', 'ownerId', 'chunkIndex', 'payloadBase64', 'createdAt']) &&
+          isValidFileChunk(incoming()) &&
+          isValidServerTimestamp(incoming().createdAt) &&
+          existsAfter(/databases/$(database)/documents/encrypted_files/$(fileId)) &&
+          getAfter(/databases/$(database)/documents/encrypted_files/$(fileId)).data.ownerId == request.auth.uid;
+
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(fileId) && isValidId(chunkId) && existing().ownerId == request.auth.uid;
+      }
+    }
+
+    // --- 4. FINE-GRAINED SHARE PERMISSIONS & RECIPIENT KEY ENVELOPES ---
+    match /share_permissions/{shareId} {
+      allow get: if isSignedIn() &&
+        isValidId(shareId) &&
+        (existing().ownerId == request.auth.uid ||
+          existing().recipientUid == request.auth.uid);
+
+      allow list: if isSignedIn() &&
+        (resource.data.ownerId == request.auth.uid ||
+          resource.data.recipientUid == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+        isValidId(shareId) &&
+        shareId == (incoming().fileId + '_' + incoming().recipientUid) &&
+        incoming().grantedByUid == request.auth.uid &&
+        incoming().status == 'ACTIVE' &&
+        incoming().keys().hasAll([
+          'fileId', 'fileName', 'mimeType', 'originalSizeBytes',
+          'ownerId', 'ownerName', 'ownerEmail', 'grantedByUid',
+          'recipientUid', 'recipientName', 'recipientEmail',
+          'permissions', 'recipientKeyEnvelope', 'status',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'fileId', 'fileName', 'mimeType', 'originalSizeBytes',
+          'ownerId', 'ownerName', 'ownerEmail', 'grantedByUid',
+          'recipientUid', 'recipientName', 'recipientEmail',
+          'permissions', 'recipientKeyEnvelope', 'status',
+          'expiresAt', 'revokedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidSharePermission(incoming()) &&
+        isValidServerTimestamp(incoming().createdAt) &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        exists(/databases/$(database)/documents/encrypted_files/$(incoming().fileId)) &&
+        incoming().ownerId == get(/databases/$(database)/documents/encrypted_files/$(incoming().fileId)).data.ownerId &&
+        (get(/databases/$(database)/documents/encrypted_files/$(incoming().fileId)).data.ownerId == request.auth.uid ||
+          (request.auth.uid in get(/databases/$(database)/documents/encrypted_files/$(incoming().fileId)).data.reshareRecipientUids &&
+            hasActiveShareForFile(incoming().fileId, request.auth.uid)));
+
+      allow update: if isSignedIn() &&
+        isValidId(shareId) &&
+        isValidSharePermission(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().fileId == existing().fileId &&
+        incoming().recipientUid == existing().recipientUid &&
+        incoming().createdAt == existing().createdAt &&
+        isValidServerTimestamp(incoming().updatedAt) &&
+        (
+          // Action 1: Owner modifies permissions, expiration, or re-activates share
+          (incoming().status == 'ACTIVE' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'permissions', 'expiresAt', 'status', 'recipientKeyEnvelope', 'fileName', 'updatedAt'
+            ])) ||
+          // Action 2: Owner revokes recipient access
+          (incoming().status == 'REVOKED' &&
+            isValidServerTimestamp(incoming().revokedAt) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'revokedAt', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if isSignedIn() && isValidId(shareId) && existing().ownerId == request.auth.uid;
+    }
+
+    // --- 5. IMMUTABLE AUDIT LOGS ---
+    match /audit_logs/{logId} {
+      allow get: if isSignedIn() &&
+        isValidId(logId) &&
+        (existing().actorUid == request.auth.uid ||
+          existing().fileOwnerUid == request.auth.uid);
+
+      allow list: if isSignedIn() &&
+        (resource.data.actorUid == request.auth.uid ||
+          resource.data.fileOwnerUid == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+        isValidId(logId) &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().keys().hasAll([
+          'actorUid', 'actorEmail', 'fileOwnerUid',
+          'eventType', 'status', 'summary', 'createdAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'actorUid', 'actorEmail', 'fileOwnerUid',
+          'fileId', 'fileName', 'eventType', 'status',
+          'summary', 'createdAt'
+        ]) &&
+        isValidAuditLog(incoming()) &&
+        isValidServerTimestamp(incoming().createdAt);
+
+      allow update, delete: if false;
+    }
+  }
+}

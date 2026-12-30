@@ -1,0 +1,6 @@
+{
+  "name": "CipherVault",
+  "description": "Privacy-preserving mobile data sharing framework with AES-256-GCM encryption, Android Keystore envelope key wrapping, fine-grained Firestore access control, and security audit logging.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

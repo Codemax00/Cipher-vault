@@ -1,0 +1,24 @@
+<resources>
+    <string name="app_name">CipherVault</string>
+    <string name="app_tagline">End-to-End Encrypted Mobile Data Sharing</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_vault">My Vault</string>
+    <string name="nav_shared">Sharing</string>
+    <string name="nav_activity">Activity</string>
+    <string name="action_sign_in_google">Sign in with Google</string>
+    <string name="action_sign_out">Sign Out</string>
+    <string name="action_upload_file">Encrypt &amp; Upload</string>
+    <string name="action_share_file">Share File</string>
+    <string name="action_revoke_access">Revoke Access</string>
+    <string name="action_decrypt_view">Decrypt &amp; View</string>
+    <string name="action_decrypt_export">Decrypt &amp; Export</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_confirm">Confirm</string>
+    <string name="action_save">Save Changes</string>
+    <string name="action_delete">Delete</string>
+    <string name="error_no_network">No internet connection detected. Check your connection and try again.</string>
+    <string name="error_generic">An unexpected error occurred. Please try again.</string>
+    <string name="revocation_limitation_notice">Revoking access immediately blocks future downloads and server authorization, but cannot erase plaintext copies or screenshots a recipient already saved before revocation.</string>
+    <string name="keystore_limitation_notice">Your private RSA-2048 key is hardware-bound inside Android Keystore and never leaves this device. Switching devices or clearing app storage requires file owners to re-share files with your new device key.</string>
+</resources>

@@ -1,0 +1,156 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile with verified identity status, RBAC role locked to USER, RSA public key metadata, and optional PBKDF2 local vault passphrase verifier hash.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID matching document ID." },
+        "fullName": { "type": "string", "description": "User full display name (2-100 chars)." },
+        "username": { "type": "string", "description": "Handle identifier (3-32 chars)." },
+        "email": { "type": "string", "description": "Verified Google account email address." },
+        "emailHash": { "type": "string", "description": "Lowercase hex SHA-256 hash of normalized email." },
+        "emailVerified": { "type": "boolean", "description": "Whether Firebase Auth email is verified." },
+        "role": { "type": "string", "enum": ["USER"], "description": "Immutable RBAC role; normal users cannot self-assign admin." },
+        "publicKeyBase64": { "type": "string", "description": "Base64 X.509 RSA-2048 OAEP-SHA256 public key." },
+        "keyFingerprint": { "type": "string", "description": "Formatted SHA-256 fingerprint of the RSA public key." },
+        "keyAlgorithm": { "type": "string", "description": "Key wrapping algorithm identifier." },
+        "vaultPassphraseHash": { "type": "string", "description": "Optional PBKDF2-HMAC-SHA256 salt:hash verifier for local vault lock." },
+        "termsAccepted": { "type": "boolean", "description": "Explicit privacy and terms acknowledgement." },
+        "onboardingCompleted": { "type": "boolean", "description": "Whether initial vault onboarding is completed." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["uid", "fullName", "username", "email", "emailHash", "emailVerified", "role", "publicKeyBase64", "keyFingerprint", "keyAlgorithm", "termsAccepted", "onboardingCompleted", "createdAt", "updatedAt"]
+    },
+    "UserLookupEntry": {
+      "title": "UserLookupEntry",
+      "description": "Privacy-preserving recipient discovery entry keyed by SHA-256(lowercase(email)). Single-document get only; list disabled to prevent directory scraping.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID of registered recipient." },
+        "displayName": { "type": "string", "description": "Display name shown during share confirmation." },
+        "username": { "type": "string", "description": "Public handle." },
+        "emailHash": { "type": "string", "description": "64-char hex SHA-256 hash matching document ID." },
+        "publicKeyBase64": { "type": "string", "description": "Recipient RSA-2048 public key for key envelope wrapping." },
+        "keyFingerprint": { "type": "string", "description": "Public key fingerprint for out-of-band verification." },
+        "emailVerified": { "type": "boolean", "description": "Whether recipient email is verified." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["uid", "displayName", "username", "emailHash", "publicKeyBase64", "keyFingerprint", "emailVerified", "createdAt", "updatedAt"]
+    },
+    "EncryptedFile": {
+      "title": "EncryptedFile",
+      "description": "Metadata and owner key envelope for a client-side AES-256-GCM encrypted file stored as binary chunks.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "UID of the file owner." },
+        "ownerName": { "type": "string", "description": "Display name of the file owner." },
+        "ownerEmail": { "type": "string", "description": "Email of the file owner." },
+        "fileName": { "type": "string", "description": "Original filename (1-160 chars)." },
+        "description": { "type": "string", "description": "Optional user description (0-500 chars)." },
+        "mimeType": { "type": "string", "description": "MIME type detected via Android SAF." },
+        "originalSizeBytes": { "type": "integer", "description": "Plaintext byte length (1..5242880)." },
+        "encryptedSizeBytes": { "type": "integer", "description": "AES-256-GCM ciphertext byte length including 128-bit auth tag." },
+        "chunkCount": { "type": "integer", "description": "Number of 512 KB binary chunks stored in chunks subcollection." },
+        "algorithm": { "type": "string", "enum": ["AES/GCM/NoPadding"], "description": "Authenticated encryption cipher specification." },
+        "ivBase64": { "type": "string", "description": "Unique 96-bit GCM nonce encoded in Base64." },
+        "ciphertextSha256": { "type": "string", "description": "64-char hex SHA-256 digest of complete ciphertext bytes." },
+        "ownerKeyEnvelope": { "type": "string", "description": "AES-256 DEK wrapped with owner's RSA-OAEP-SHA256 public key." },
+        "activeRecipientUids": { "type": "array", "description": "Bounded list (max 25) of UIDs with active share permissions." },
+        "editRecipientUids": { "type": "array", "description": "Bounded list (max 25) of UIDs permitted to edit metadata." },
+        "reshareRecipientUids": { "type": "array", "description": "Bounded list (max 25) of UIDs permitted to re-share." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["ownerId", "ownerName", "ownerEmail", "fileName", "description", "mimeType", "originalSizeBytes", "encryptedSizeBytes", "chunkCount", "algorithm", "ivBase64", "ciphertextSha256", "ownerKeyEnvelope", "activeRecipientUids", "editRecipientUids", "reshareRecipientUids", "createdAt", "updatedAt"]
+    },
+    "EncryptedFileChunk": {
+      "title": "EncryptedFileChunk",
+      "description": "Immutable binary slice (up to 750 KB) of AES-256-GCM ciphertext stored as Firestore Blob.",
+      "type": "object",
+      "properties": {
+        "fileId": { "type": "string", "description": "Parent encrypted file document ID." },
+        "ownerId": { "type": "string", "description": "Denormalized file owner UID." },
+        "chunkIndex": { "type": "integer", "description": "Zero-based sequential chunk index (0..19)." },
+        "payloadBase64": { "type": "string", "description": "Base64 transport encoding of raw AES-256-GCM ciphertext slice (up to 384 KB binary / 525 KB encoded)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["fileId", "ownerId", "chunkIndex", "payloadBase64", "createdAt"]
+    },
+    "SharePermission": {
+      "title": "SharePermission",
+      "description": "Fine-grained access control record with recipient-specific RSA-OAEP key envelope, permission set, optional expiry, and revocation status.",
+      "type": "object",
+      "properties": {
+        "fileId": { "type": "string", "description": "Shared encrypted file document ID." },
+        "fileName": { "type": "string", "description": "Denormalized file name for quick listing." },
+        "mimeType": { "type": "string", "description": "Denormalized MIME type." },
+        "originalSizeBytes": { "type": "integer", "description": "Denormalized file size in bytes." },
+        "ownerId": { "type": "string", "description": "Original file owner UID." },
+        "ownerName": { "type": "string", "description": "Owner display name." },
+        "ownerEmail": { "type": "string", "description": "Owner email." },
+        "grantedByUid": { "type": "string", "description": "UID who created the share (owner or authorized resharer)." },
+        "recipientUid": { "type": "string", "description": "Authorized recipient UID." },
+        "recipientName": { "type": "string", "description": "Recipient display name." },
+        "recipientEmail": { "type": "string", "description": "Recipient email." },
+        "permissions": { "type": "array", "description": "Allowed permissions subset of [VIEW, DOWNLOAD, EDIT_METADATA, RESHARE]." },
+        "recipientKeyEnvelope": { "type": "string", "description": "AES-256 DEK wrapped with recipient's RSA-OAEP-SHA256 public key." },
+        "status": { "type": "string", "enum": ["ACTIVE", "REVOKED"], "description": "Current grant status." },
+        "expiresAt": { "type": "string", "format": "date-time", "description": "Optional expiration timestamp." },
+        "revokedAt": { "type": "string", "format": "date-time", "description": "Optional revocation server timestamp." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["fileId", "fileName", "mimeType", "originalSizeBytes", "ownerId", "ownerName", "ownerEmail", "grantedByUid", "recipientUid", "recipientName", "recipientEmail", "permissions", "recipientKeyEnvelope", "status", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable append-only security and file-sharing activity record. Contains no passwords, keys, or plaintext file content.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "description": "Authenticated user UID performing the action." },
+        "actorEmail": { "type": "string", "description": "Actor email for audit readability." },
+        "fileOwnerUid": { "type": "string", "description": "Owner UID of affected file (or actorUid for account events)." },
+        "fileId": { "type": "string", "description": "Optional file document ID." },
+        "fileName": { "type": "string", "description": "Optional file name." },
+        "eventType": {
+          "type": "string",
+          "enum": ["LOGIN_SUCCESS", "LOGIN_FAILURE", "LOGOUT", "KEYPAIR_GENERATED", "FILE_ENCRYPTED", "FILE_UPLOADED", "FILE_DOWNLOADED", "FILE_DECRYPTED", "FILE_SHARED", "PERMISSION_MODIFIED", "PERMISSION_REVOKED", "UNAUTHORIZED_ACCESS_ATTEMPT", "METADATA_UPDATED", "FILE_DELETED", "PROFILE_UPDATED"],
+          "description": "Audited security event category."
+        },
+        "status": { "type": "string", "enum": ["SUCCESS", "DENIED", "FAILED"], "description": "Operation outcome." },
+        "summary": { "type": "string", "description": "Human-readable non-sensitive event summary." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["actorUid", "actorEmail", "fileOwnerUid", "eventType", "status", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles isolated strictly to the authenticated owner."
+    },
+    "/user_lookup/{emailHash}": {
+      "schema": { "$ref": "#/entities/UserLookupEntry" },
+      "description": "Hashed email lookup index for privacy-preserving recipient public key discovery."
+    },
+    "/encrypted_files/{fileId}": {
+      "schema": { "$ref": "#/entities/EncryptedFile" },
+      "description": "Encrypted file metadata, integrity digests, and owner key envelopes."
+    },
+    "/encrypted_files/{fileId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/EncryptedFileChunk" },
+      "description": "Immutable AES-256-GCM ciphertext binary chunks gated by parent ownership and active non-expired share rules."
+    },
+    "/share_permissions/{shareId}": {
+      "schema": { "$ref": "#/entities/SharePermission" },
+      "description": "Per-file, per-recipient fine-grained permissions and wrapped AES key envelopes."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable append-only activity monitoring and audit trail."
+    }
+  }
+}
